@@ -72,7 +72,9 @@ public class AnprGateService {
             return new AnprWebhookResponse(true, "VISITOR", "Valid Visitor Pass", cleanPlate, slotNum);
         }
 
-        // 3. Unauthorized vehicle
+        // 3. Unauthorized vehicle - Log security alert and refuse barrier entry
+        log.warn("[ANPR Security Alert] Unauthorized vehicle detected at gate {} with plate {} (confidence: {}). Barrier remains locked.",
+                req.gateId(), cleanPlate, req.confidence());
         saveEvent(communityId, req, cleanPlate, "UNAUTHORIZED", null, false);
         return new AnprWebhookResponse(false, "UNAUTHORIZED", "Vehicle Not Registered", cleanPlate, null);
     }
