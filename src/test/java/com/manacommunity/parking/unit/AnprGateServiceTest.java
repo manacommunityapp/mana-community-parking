@@ -46,7 +46,7 @@ class AnprGateServiceTest {
     @DisplayName("processGateCapture: opens barrier for recognized resident vehicle")
     void processGateCapture_residentVehicle() {
         ResidentVehicle rv = ResidentVehicle.builder().id(10L).licensePlate("KA01MJ5000").allocatedSlotId(101L).build();
-        when(vehicleRepository.findByLicensePlate("KA01MJ5000")).thenReturn(Optional.of(rv));
+        when(vehicleRepository.findByCommunityIdAndLicensePlateAndActiveTrue(1L, "KA01MJ5000")).thenReturn(Optional.of(rv));
         when(slotRepository.findById(101L)).thenReturn(Optional.of(ParkingSlot.builder().slotNumber("A-101").build()));
 
         AnprGateEventDto req = new AnprGateEventDto(null, 1L, "GATE-1", "KA 01 MJ 5000", null, "ENTRY", 0.95, false, null, null, null, LocalDateTime.now());
@@ -61,8 +61,8 @@ class AnprGateServiceTest {
     @Test
     @DisplayName("processGateCapture: blocks barrier for unauthorized vehicle")
     void processGateCapture_unauthorized() {
-        when(vehicleRepository.findByLicensePlate("DL01XX9999")).thenReturn(Optional.empty());
-        when(passRepository.findFirstByVisitorVehiclePlateAndStatusAndValidFromBeforeAndValidUntilAfter(any(), any(), any(), any()))
+        when(vehicleRepository.findByCommunityIdAndLicensePlateAndActiveTrue(1L, "DL01XX9999")).thenReturn(Optional.empty());
+        when(passRepository.findFirstByCommunityIdAndVisitorVehiclePlateAndStatusAndValidFromBeforeAndValidUntilAfter(any(), any(), any(), any(), any()))
                 .thenReturn(Optional.empty());
 
         AnprGateEventDto req = new AnprGateEventDto(null, 1L, "GATE-1", "DL01XX9999", null, "ENTRY", 0.90, false, null, null, null, LocalDateTime.now());

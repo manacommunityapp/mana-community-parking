@@ -34,10 +34,14 @@ public class AnprGateService {
     @Transactional
     public AnprWebhookResponse processGateCapture(Long communityId, AnprGateEventDto req) {
         String cleanPlate = normalizer.normalize(req.rawLicensePlate());
-        LocalDateTime now = req.timestamp() != null ? req.timestamp() : LocalDateTime.now();
+        // Passes are checked against this server's clock: a camera's timestamp could be old or replayed.
+        LocalDateTime now = LocalDateTime.now();
+        if (cleanPlate.isEmpty()) {
+            return refuse(communityId, req, cleanPlate);
+        }
 
         // 1. Check if resident vehicle
-        Optional<ResidentVehicle> residentVehicleOpt = vehicleRepository.findByLicensePlate(cleanPlate);
+        Optional<ResidentVehicle> residentVehicleOpt = vehicleRepository.findByCommunityIdAndLicensePlateAndActiveTrue(communityId, cleanPlate);
         if (residentVehicleOpt.isPresent()) {
             ResidentVehicle rv = residentVehicleOpt.get();
             String slotNum = rv.getAllocatedSlotId() != null 
@@ -50,8 +54,8 @@ public class AnprGateService {
 
         // 2. Check if valid visitor pass
         Optional<ParkingVisitorPass> passOpt = passRepository
-                .findFirstByVisitorVehiclePlateAndStatusAndValidFromBeforeAndValidUntilAfter(
-                        cleanPlate, PassStatus.ACTIVE, now, now);
+                .findFirstByCommunityIdAndVisitorVehiclePlateAndStatusAndValidFromBeforeAndValidUntilAfter(
+                        communityId, cleanPlate, PassStatus.ACTIVE, now, now);
 
         if (passOpt.isPresent()) {
             ParkingVisitorPass pass = passOpt.get();
@@ -72,7 +76,12 @@ public class AnprGateService {
             return new AnprWebhookResponse(true, "VISITOR", "Valid Visitor Pass", cleanPlate, slotNum);
         }
 
-        // 3. Unauthorized vehicle - Log security alert and refuse barrier entry
+        // 3. Unauthorized vehicle
+        return refuse(communityId, req, cleanPlate);
+    }
+
+    /** Logs a security alert and keeps the barrier closed. */
+    private AnprWebhookResponse refuse(Long communityId, AnprGateEventDto req, String cleanPlate) {
         log.warn("[ANPR Security Alert] Unauthorized vehicle detected at gate {} with plate {} (confidence: {}). Barrier remains locked.",
                 req.gateId(), cleanPlate, req.confidence());
         saveEvent(communityId, req, cleanPlate, "UNAUTHORIZED", null, false);

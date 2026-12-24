@@ -1,6 +1,6 @@
 package com.manacommunity.parking.controller;
 
-import com.manacommunity.parking.config.UserPrincipal;
+import com.manacommunity.common.user.security.UserPrincipal;
 import com.manacommunity.parking.dto.ParkingViolationDto;
 import com.manacommunity.parking.enums.ViolationStatus;
 import com.manacommunity.parking.service.ParkingViolationService;
@@ -22,7 +22,7 @@ public class ParkingViolationController {
 
     @GetMapping
     public ResponseEntity<List<ParkingViolationDto>> getViolations(@AuthenticationPrincipal UserPrincipal principal) {
-        return ResponseEntity.ok(violationService.getViolations(principal.getCommunityId()));
+        return ResponseEntity.ok(violationService.getViolations(principal));
     }
 
     @PostMapping
@@ -30,13 +30,14 @@ public class ParkingViolationController {
             @Valid @RequestBody ParkingViolationDto req,
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(violationService.reportViolation(principal.getCommunityId(), principal.getId(), req));
+                .body(violationService.reportViolation(principal, req));
     }
 
     @PatchMapping("/{id}/status")
     public ResponseEntity<ParkingViolationDto> resolveViolation(
             @PathVariable Long id,
-            @RequestParam ViolationStatus status) {
-        return ResponseEntity.ok(violationService.resolveViolation(id, status));
+            @RequestParam ViolationStatus status,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(violationService.resolveViolation(id, status, principal));
     }
 }

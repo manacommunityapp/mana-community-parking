@@ -12,8 +12,8 @@ import java.util.Optional;
 @Repository
 public interface ParkingVisitorPassRepository extends JpaRepository<ParkingVisitorPass, Long> {
     Optional<ParkingVisitorPass> findByPassToken(String passToken);
-    Optional<ParkingVisitorPass> findFirstByVisitorVehiclePlateAndStatusAndValidFromBeforeAndValidUntilAfter(
-            String plate, PassStatus status, LocalDateTime start, LocalDateTime end);
+    Optional<ParkingVisitorPass> findFirstByCommunityIdAndVisitorVehiclePlateAndStatusAndValidFromBeforeAndValidUntilAfter(
+            Long communityId, String plate, PassStatus status, LocalDateTime start, LocalDateTime end);
     List<ParkingVisitorPass> findByHostResidentIdOrderByValidFromDesc(Long hostResidentId);
     List<ParkingVisitorPass> findByCommunityIdOrderByValidFromDesc(Long communityId);
 }

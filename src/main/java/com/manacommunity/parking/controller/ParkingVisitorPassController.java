@@ -1,6 +1,6 @@
 package com.manacommunity.parking.controller;
 
-import com.manacommunity.parking.config.UserPrincipal;
+import com.manacommunity.common.user.security.UserPrincipal;
 import com.manacommunity.parking.dto.ParkingVisitorPassRequest;
 import com.manacommunity.parking.model.ParkingVisitorPass;
 import com.manacommunity.parking.service.ParkingVisitorPassService;
@@ -25,7 +25,7 @@ public class ParkingVisitorPassController {
             @Valid @RequestBody ParkingVisitorPassRequest req,
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(passService.createVisitorPass(principal.getCommunityId(), principal.getId(), req));
+                .body(passService.createVisitorPass(principal, req));
     }
 
     @GetMapping("/my")

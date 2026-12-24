@@ -1,5 +1,10 @@
 package com.manacommunity.parking.unit;
 
+import com.manacommunity.parking.repository.ResidentVehicleRepository;
+import java.util.List;
+import com.manacommunity.common.user.security.UserPrincipal;
+import com.manacommunity.common.user.model.AppUser;
+import com.manacommunity.common.model.Community;
 import com.manacommunity.parking.dto.EvTelemetryRequest;
 import com.manacommunity.parking.dto.StartChargingRequest;
 import com.manacommunity.parking.dto.StopChargingRequest;
@@ -37,10 +42,14 @@ class EvChargingServiceTest {
     @Mock private EvChargingRateRepository rateRepository;
     @Mock private EvChargingSessionRepository sessionRepository;
     @Mock private EvTelemetryHeartbeatRepository heartbeatRepository;
+    @Mock private ResidentVehicleRepository vehicleRepository;
     @Mock private EvBillingEngine billingEngine;
 
     @InjectMocks
     private EvChargingService service;
+
+    private static final UserPrincipal RESIDENT = new UserPrincipal(55L, "r@example.test", null, List.of(),
+            AppUser.builder().id(55L).community(Community.builder().id(10L).build()).build());
 
     private EvCharger testCharger;
 
@@ -65,10 +74,11 @@ class EvChargingServiceTest {
             return s;
         });
 
-        StartChargingRequest req = new StartChargingRequest(1L, null, 100.0);
-        EvChargingSessionResponse res = service.startSession(55L, 10L, req);
+        StartChargingRequest req = new StartChargingRequest(1L, null, 119.0);
+        EvChargingSessionResponse res = service.startSession(RESIDENT, req);
 
         assertThat(res.id()).isEqualTo(100L);
+        assertThat(res.startMeterKwh()).isEqualTo(100.0); // the charger's reading, not the request's
         assertThat(testCharger.getStatus()).isEqualTo(ChargerStatus.CHARGING);
         verify(chargerRepository).save(testCharger);
     }
@@ -91,8 +101,9 @@ class EvChargingServiceTest {
         when(billingEngine.calculateCost(eq(20.0), any(), any(), any())).thenReturn(new BigDecimal("200.00"));
         when(sessionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        StopChargingRequest req = new StopChargingRequest(120.0, "USER_STOP");
-        EvChargingSessionResponse res = service.stopSession(100L, req);
+        testCharger.setLatestMeterKwh(120.0);
+        StopChargingRequest req = new StopChargingRequest(100.0, "USER_STOP");
+        EvChargingSessionResponse res = service.stopSession(100L, req, RESIDENT);
 
         assertThat(res.status()).isEqualTo("COMPLETED");
         assertThat(res.totalCost()).isEqualByComparingTo("200.00");

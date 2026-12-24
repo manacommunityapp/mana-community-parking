@@ -9,7 +9,7 @@ import java.util.Optional;
 
 @Repository
 public interface ResidentVehicleRepository extends JpaRepository<ResidentVehicle, Long> {
-    Optional<ResidentVehicle> findByLicensePlate(String licensePlate);
+    Optional<ResidentVehicle> findByCommunityIdAndLicensePlateAndActiveTrue(Long communityId, String licensePlate);
     List<ResidentVehicle> findByResidentIdAndActiveTrue(Long residentId);
     List<ResidentVehicle> findByCommunityIdAndActiveTrue(Long communityId);
 }

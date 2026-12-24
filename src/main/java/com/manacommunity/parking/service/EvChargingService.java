@@ -11,6 +11,11 @@ import com.manacommunity.parking.repository.EvChargerRepository;
 import com.manacommunity.parking.repository.EvChargingRateRepository;
 import com.manacommunity.parking.repository.EvChargingSessionRepository;
 import com.manacommunity.parking.repository.EvTelemetryHeartbeatRepository;
+import com.manacommunity.common.exception.ResourceNotFoundException;
+import com.manacommunity.common.security.TenantAccessGuard;
+import com.manacommunity.common.user.security.UserPrincipal;
+import com.manacommunity.parking.security.ParkingAccess;
+import com.manacommunity.parking.repository.ResidentVehicleRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,23 +35,35 @@ public class EvChargingService {
     private final EvChargingRateRepository rateRepository;
     private final EvChargingSessionRepository sessionRepository;
     private final EvTelemetryHeartbeatRepository heartbeatRepository;
+    private final ResidentVehicleRepository vehicleRepository;
     private final EvBillingEngine billingEngine;
 
     @Transactional
-    public EvChargingSessionResponse startSession(Long residentId, Long communityId, StartChargingRequest req) {
+    public EvChargingSessionResponse startSession(UserPrincipal caller, StartChargingRequest req) {
+        Long communityId = TenantAccessGuard.ownCommunityId(caller);
         EvCharger charger = chargerRepository.findById(req.chargerId())
-                .orElseThrow(() -> new IllegalArgumentException("EvCharger not found: " + req.chargerId()));
+                .filter(c -> communityId.equals(c.getCommunityId()))
+                .orElseThrow(() -> new ResourceNotFoundException("EV charger not found: " + req.chargerId()));
+        if (req.vehicleId() != null) {
+            vehicleRepository.findById(req.vehicleId())
+                    .filter(v -> caller.getId().equals(v.getResidentId()) && communityId.equals(v.getCommunityId()))
+                    .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found: " + req.vehicleId()));
+        }
 
         if (charger.getStatus() != ChargerStatus.AVAILABLE) {
             throw new IllegalStateException("Charger is currently " + charger.getStatus());
         }
 
-        double startMeter = req.currentMeterReading() != null ? req.currentMeterReading() : (charger.getLatestMeterKwh() != null ? charger.getLatestMeterKwh() : 0.0);
+        if (charger.getLatestMeterKwh() == null) {
+            throw new IllegalStateException("Charger has not reported a meter reading yet");
+        }
+        // The bill uses the charger's own meter: readings typed by the resident are ignored.
+        double startMeter = charger.getLatestMeterKwh();
 
         EvChargingSession session = EvChargingSession.builder()
                 .communityId(communityId)
                 .charger(charger)
-                .residentId(residentId)
+                .residentId(caller.getId())
                 .vehicleId(req.vehicleId())
                 .startedAt(LocalDateTime.now())
                 .startMeterKwh(startMeter)
@@ -62,16 +79,19 @@ public class EvChargingService {
     }
 
     @Transactional
-    public EvChargingSessionResponse stopSession(Long sessionId, StopChargingRequest req) {
+    public EvChargingSessionResponse stopSession(Long sessionId, StopChargingRequest req, UserPrincipal caller) {
         EvChargingSession session = sessionRepository.findById(sessionId)
-                .orElseThrow(() -> new IllegalArgumentException("Session not found: " + sessionId));
+                .filter(s -> TenantAccessGuard.inSameCommunity(caller, s.getCommunityId()))
+                .filter(s -> caller.getId().equals(s.getResidentId()) || ParkingAccess.canManage(caller))
+                .orElseThrow(() -> new ResourceNotFoundException("Charging session not found: " + sessionId));
 
         if (!"ACTIVE".equalsIgnoreCase(session.getStatus())) {
             throw new IllegalStateException("Session is not active");
         }
 
+        EvCharger charger = session.getCharger();
         LocalDateTime endedAt = LocalDateTime.now();
-        double endMeter = req.finalMeterReading() != null ? req.finalMeterReading() : session.getStartMeterKwh();
+        double endMeter = charger.getLatestMeterKwh() != null ? charger.getLatestMeterKwh() : session.getStartMeterKwh();
         double totalKwh = billingEngine.calculateKwh(session.getStartMeterKwh(), endMeter);
 
         EvChargingRate rateConfig = rateRepository.findFirstByCommunityIdAndActiveTrue(session.getCommunityId())
@@ -88,7 +108,6 @@ public class EvChargingService {
 
         session = sessionRepository.save(session);
 
-        EvCharger charger = session.getCharger();
         charger.setStatus(ChargerStatus.AVAILABLE);
         charger.setCurrentPowerKw(BigDecimal.ZERO);
         charger.setLatestMeterKwh(endMeter);
@@ -98,9 +117,10 @@ public class EvChargingService {
     }
 
     @Transactional
-    public void processTelemetry(EvTelemetryRequest request) {
+    public void processTelemetry(Long communityId, EvTelemetryRequest request) {
         EvCharger charger = chargerRepository.findByDeviceId(request.deviceId())
-                .orElseThrow(() -> new IllegalArgumentException("No EV charger found for deviceId: " + request.deviceId()));
+                .filter(c -> communityId.equals(c.getCommunityId()))
+                .orElseThrow(() -> new ResourceNotFoundException("No EV charger found for deviceId: " + request.deviceId()));
 
         Optional<EvChargingSession> activeSessionOpt = sessionRepository
                 .findFirstByChargerIdAndStatus(charger.getId(), "ACTIVE");
@@ -140,9 +160,10 @@ public class EvChargingService {
     }
 
     @Transactional(readOnly = true)
-    public EvLiveTelemetryResponse getLiveTelemetry(Long chargerId) {
+    public EvLiveTelemetryResponse getLiveTelemetry(Long chargerId, UserPrincipal caller) {
         EvCharger charger = chargerRepository.findById(chargerId)
-                .orElseThrow(() -> new IllegalArgumentException("EvCharger not found: " + chargerId));
+                .filter(c -> TenantAccessGuard.inSameCommunity(caller, c.getCommunityId()))
+                .orElseThrow(() -> new ResourceNotFoundException("EV charger not found: " + chargerId));
 
         List<EvTelemetryHeartbeat> recent = heartbeatRepository.findTop20ByChargerIdOrderByTimestampDesc(chargerId);
         EvTelemetryHeartbeat latest = recent.isEmpty() ? null : recent.get(0);
