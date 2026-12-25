@@ -14,7 +14,8 @@ public class ParkingTablesOnly implements SchemaFilterProvider, SchemaFilter {
 
     @Override
     public boolean includeTable(Table table) {
-        return table.getName().startsWith("parking_");
+        String name = table.getName();
+        return name.startsWith("parking_") || name.startsWith("ev_") || "domain_event_outbox".equals(name);
     }
 
     @Override
